@@ -153,7 +153,7 @@
   only exercised via the running app. (Only capture's store-write contract is covered, by
   `WorkspaceControllerTests`; the AX walk, zone matching and restore are not.)
 - ⬜ **DEFER-4** `SystemWindowManager` fallback (build-order item #29,
-  "Phase G") — genuinely unbuilt, confirmed by `CompatProfile.swift:16`'s own comment: "Treated
+  "Phase G") — genuinely unbuilt, confirmed by `CompatProfile.swift:14-15`'s own comment: "Treated
   as `.standard` by the mutator until Phase G ships." **Status: BACKLOG. Not a blocker.**
   Explicitly hold-for-demand — build only if a real user reports an app the AX path can't
   handle. No owner instruction exists naming this a blocker on anything else.
