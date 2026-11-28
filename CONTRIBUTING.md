@@ -52,9 +52,8 @@ The full DCO text is at the bottom of this file for reference.
 
 ## Development setup
 
-- macOS 13+ recommended (the Accessibility API surface is most consistent
-  on recent macOS).
-- Xcode 15+.
+- macOS 15+ (the deployment target in `project.yml`).
+- Xcode 16+.
 - Clone, open `Mullion.xcodeproj`, build and run.
 - First launch will prompt for Accessibility permission. Grant it in
   System Settings → Privacy & Security → Accessibility.
