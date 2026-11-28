@@ -648,17 +648,18 @@ final class LayoutEditorModel {
         }
     }
 
-    private enum FillAxis {
+    enum FillAxis {
         case horizontal
         case vertical
     }
 
     /// Find a gap on `axis` that `zone` could fill, considering only siblings
     /// that overlap on the perpendicular axis. Gaps smaller than 1% of the
-    /// display are filtered out as noise.
-    private static func gap(for zone: Zone,
-                            in zones: [Zone],
-                            axis: FillAxis) -> (start: Double, length: Double)? {
+    /// display are filtered out as noise. Internal (not private) so
+    /// `FillGapTests` can reach it.
+    static func gap(for zone: Zone,
+                    in zones: [Zone],
+                    axis: FillAxis) -> (start: Double, length: Double)? {
         let start: (Zone) -> Double = { axis == .horizontal ? $0.x : $0.y }
         let length: (Zone) -> Double = { axis == .horizontal ? $0.width : $0.height }
         let perpStart: (Zone) -> Double = { axis == .horizontal ? $0.y : $0.x }
