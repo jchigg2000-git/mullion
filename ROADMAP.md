@@ -149,9 +149,12 @@
 
 ## §3 Deferred (P2)
 
-- ⬜ **DEFER-3** No tests for the Phase E overlays or `WorkspaceController` capture/restore —
-  only exercised via the running app. (Only capture's store-write contract is covered, by
-  `WorkspaceControllerTests`; the AX walk, zone matching and restore are not.)
+- ⬜ **DEFER-3** Untested parts of `WorkspaceController` and the Phase E overlays — still only
+  exercised via the running app: `WorkspaceController`'s AX window walk and restore, and the
+  overlay controllers' AppKit panels. Already covered: capture's store-write contract and zone
+  matching (`WorkspaceController.zoneID(containing:in:visibleFrame:)`) in
+  `WorkspaceControllerTests`; grid hit-testing in `ZoneHitTestTests`; drag-snap window lookup in
+  `DragOverlayControllerTests`; event-tap re-arm and modifier resync in `MouseEventTapTests`.
 - ⬜ **DEFER-4** `SystemWindowManager` fallback (build-order item #29,
   "Phase G") — genuinely unbuilt, confirmed by `CompatProfile.swift:14-15`'s own comment: "Treated
   as `.standard` by the mutator until Phase G ships." **Status: BACKLOG. Not a blocker.**
