@@ -66,7 +66,7 @@
 >   10 Hz CGWindowList probe found only macOS Mission Control / Spaces animations (all windows
 >   in lockstep) and no Mullion frame writes. Code review refuted a frame-write feedback loop
 >   (Mullion has no AXObserver) and a stale coordinate pivot. The EUI-retry double jump is fixed.
->   Next time it happens: note the time, then read `log show --predicate 'subsystem ==
+>   Next time it happens: note the time, then read `/usr/bin/log show --predicate 'subsystem ==
 >   "com.mullion.Mullion"'` around it (`displays` / `mutator` categories) — Mullion's
 >   `.notice` lines only survive a few hours in the unified log.
 >   **Evening 2026-09-26, three live captures while the owner reproduced it** (window bounds at
