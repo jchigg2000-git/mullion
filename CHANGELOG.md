@@ -69,6 +69,14 @@ All notable changes to Mullion are documented here. Format follows
   seeded default bindings into your real configuration, and could
   auto-restore a workspace and move your windows. As a test host the
   app now starts without any of that.
+- **An edit could undo itself a moment later.** Every config write wakes
+  the file watcher, which reloads every config file. An edit still in
+  its half-second save delay (an arrangement rename, a binding, a
+  setting, the window just snapped) was replaced by the older file, and
+  that older version was then saved back. Reloads now keep an edit that
+  hasn't been saved yet. If you hand-edit the same file in that half
+  second, Mullion keeps its own edit and saves yours beside it as
+  `<name>.json.conflict-<timestamp>`.
 
 ## [1.0.1] - 2026-09-10
 

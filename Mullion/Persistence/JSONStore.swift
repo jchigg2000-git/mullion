@@ -10,6 +10,14 @@ import os
 /// store keeps running on its in-memory value, logs the failure, and copies
 /// the unreadable bytes aside (`<name>.unreadable-<timestamp>`) before the
 /// next write would overwrite them.
+///
+/// A `reload()` that arrives while an edit is still waiting out its debounce
+/// keeps the edit: the config watcher reloads every store whenever any one of
+/// them writes, so re-reading here would drop the edit from memory and the
+/// pending write would then save the older file back. If the file changed on
+/// disk in that window (a hand-edit racing an in-app edit), the in-app edit
+/// still wins and the file's bytes are copied aside as
+/// `<name>.conflict-<timestamp>`.
 @MainActor
 final class JSONStore<Model: Codable> {
     private let url: URL
@@ -20,14 +28,20 @@ final class JSONStore<Model: Codable> {
     private var hasPendingWrite = false
     /// The file at `url` was last seen, and could not be decoded.
     private var diskFileUnreadable = false
+    /// The bytes last read from or written to `url` (`nil`: none yet, or the
+    /// file was missing). Tells our own last state of the file apart from an
+    /// edit made underneath a pending write.
+    private var lastSyncedData: Data?
 
     private static var log: Logger { Logger(subsystem: "com.mullion.Mullion", category: "json-store") }
 
     init(url: URL, default fallback: Model, debounce: TimeInterval = 0.5) {
         self.url = url
         self.debounce = debounce
+        let data = try? Data(contentsOf: url)
+        self.lastSyncedData = data
         do {
-            self.value = try Self.read(from: url)
+            self.value = try Self.decode(data, from: url)
         } catch {
             self.value = fallback
             noteReadFailure(error, keeping: "defaults")
@@ -45,12 +59,35 @@ final class JSONStore<Model: Codable> {
     }
 
     func reload() {
+        let data = try? Data(contentsOf: url)
+        if hasPendingWrite {
+            keepPendingEdit(over: data)
+            return
+        }
+        lastSyncedData = data
         do {
-            value = try Self.read(from: url)
+            value = try Self.decode(data, from: url)
             diskFileUnreadable = false
         } catch {
             noteReadFailure(error, keeping: "the in-memory value")
         }
+    }
+
+    /// `reload()` with an edit still inside its debounce. The edit is the
+    /// newest state and the pending write will put it on disk; whatever is on
+    /// disk now is either our own last write (nothing to do) or someone
+    /// else's edit, which is saved aside before that write replaces it.
+    private func keepPendingEdit(over data: Data?) {
+        guard let data, !data.isEmpty, data != lastSyncedData else {
+            Self.log.debug("\(self.url.lastPathComponent, privacy: .public): reload skipped, an unsaved edit is pending")
+            return
+        }
+        Self.log.notice("\(self.url.lastPathComponent, privacy: .public) changed on disk while an in-app edit was pending; keeping the in-app edit and saving a copy of the file")
+        saveCopy(of: data, suffix: "conflict")
+        lastSyncedData = data
+        // Those bytes are now kept; an earlier unreadable version is already
+        // gone from disk, so there is nothing left for the write to preserve.
+        diskFileUnreadable = false
     }
 
     func flush() {
@@ -86,7 +123,7 @@ final class JSONStore<Model: Codable> {
             preserveUnreadableFile()
         }
         do {
-            try Self.write(value, to: url)
+            lastSyncedData = try Self.write(value, to: url)
             diskFileUnreadable = false
         } catch {
             Self.log.error("could not write \(self.url.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)")
@@ -103,22 +140,27 @@ final class JSONStore<Model: Codable> {
 
     private func preserveUnreadableFile() {
         defer { diskFileUnreadable = false }
-        let fm = FileManager.default
         // An empty file holds nothing worth keeping.
-        guard let size = (try? fm.attributesOfItem(atPath: url.path))?[.size] as? NSNumber,
-              size.intValue > 0 else { return }
+        guard let data = try? Data(contentsOf: url), !data.isEmpty else { return }
+        saveCopy(of: data, suffix: "unreadable")
+    }
+
+    /// Writes `data` beside the store's file as `<name>.<suffix>-<timestamp>`
+    /// (plus a short random tag if that name is taken). Never overwrites.
+    private func saveCopy(of data: Data, suffix: String) {
+        let fm = FileManager.default
         let stamp = Self.backupStamp.string(from: Date())
         var backup = url.deletingLastPathComponent()
-            .appendingPathComponent("\(url.lastPathComponent).unreadable-\(stamp)")
+            .appendingPathComponent("\(url.lastPathComponent).\(suffix)-\(stamp)")
         if fm.fileExists(atPath: backup.path) {
             backup.deleteLastPathComponent()
-            backup.appendPathComponent("\(url.lastPathComponent).unreadable-\(stamp)-\(UUID().uuidString.prefix(4))")
+            backup.appendPathComponent("\(url.lastPathComponent).\(suffix)-\(stamp)-\(UUID().uuidString.prefix(4))")
         }
         do {
-            try fm.copyItem(at: url, to: backup)
-            Self.log.notice("saved unreadable \(self.url.lastPathComponent, privacy: .public) as \(backup.lastPathComponent, privacy: .public)")
+            try data.write(to: backup, options: .withoutOverwriting)
+            Self.log.notice("saved \(suffix, privacy: .public) \(self.url.lastPathComponent, privacy: .public) as \(backup.lastPathComponent, privacy: .public)")
         } catch {
-            Self.log.error("could not save a copy of unreadable \(self.url.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            Self.log.error("could not save a copy of \(suffix, privacy: .public) \(self.url.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -129,12 +171,15 @@ final class JSONStore<Model: Codable> {
         return f
     }
 
-    private static func read(from url: URL) throws -> Model {
-        let data = try Data(contentsOf: url)
-        return try JSONDecoder().decode(Model.self, from: data)
+    /// `data` is the file's contents, `nil` when it could not be read (most
+    /// often: missing). Re-reads in that case only to throw the real error.
+    private static func decode(_ data: Data?, from url: URL) throws -> Model {
+        let bytes = try data ?? Data(contentsOf: url)
+        return try JSONDecoder().decode(Model.self, from: bytes)
     }
 
-    private static func write(_ value: Model, to url: URL) throws {
+    /// Returns the bytes written.
+    private static func write(_ value: Model, to url: URL) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(value)
@@ -143,5 +188,6 @@ final class JSONStore<Model: Codable> {
             withIntermediateDirectories: true
         )
         try data.write(to: url, options: .atomic)
+        return data
     }
 }

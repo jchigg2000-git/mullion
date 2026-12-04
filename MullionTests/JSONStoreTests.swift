@@ -172,6 +172,63 @@ final class JSONStoreTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(Model.self, from: Data(contentsOf: tempURL)), edited)
     }
 
+    // MARK: Reload during a pending write
+
+    private func conflictCopies() -> [URL] {
+        let prefix = tempURL.lastPathComponent + ".conflict-"
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: tempDir.path)) ?? []
+        return names.filter { $0.hasPrefix(prefix) }.map { tempDir.appendingPathComponent($0) }
+    }
+
+    /// Regression: any store's write fires the config watcher, which reloads
+    /// *every* store. A store whose own edit was still waiting out its
+    /// debounce re-read the older file, dropped the edit from memory, and its
+    /// debounced write then saved the older value back — the edit was lost.
+    func test_reload_keepsAnEditStillInsideTheDebounce() throws {
+        let store = JSONStore(url: tempURL, default: Model(name: "d", count: 0), debounce: 60)
+        store.flush()
+        store.update { $0.count = 1 }
+
+        store.reload()  // the watcher, woken by some other store's write
+
+        XCTAssertEqual(store.value.count, 1, "an unsaved edit must survive a reload")
+        store.flushIfPending()
+        XCTAssertEqual(try JSONDecoder().decode(Model.self, from: Data(contentsOf: tempURL)).count, 1)
+        XCTAssertTrue(conflictCopies().isEmpty, "the file had not changed underneath us")
+    }
+
+    /// A hand-edit landing while an in-app edit is pending: the in-app edit
+    /// is newer and wins, but the hand-edit's bytes are kept beside the file.
+    func test_reload_withPendingEdit_savesAConflictingHandEditAside() throws {
+        let store = JSONStore(url: tempURL, default: Model(name: "d", count: 0), debounce: 60)
+        store.flush()
+        store.update { $0.count = 1 }
+        let handEdit = try JSONEncoder().encode(Model(name: "hand edit", count: 42))
+        try handEdit.write(to: tempURL)
+
+        store.reload()
+
+        XCTAssertEqual(store.value.count, 1)
+        store.flushIfPending()
+        XCTAssertEqual(try JSONDecoder().decode(Model.self, from: Data(contentsOf: tempURL)).count, 1)
+        let copy = try XCTUnwrap(conflictCopies().first)
+        XCTAssertEqual(conflictCopies().count, 1)
+        XCTAssertEqual(try Data(contentsOf: copy), handEdit)
+    }
+
+    func test_reload_afterThePendingWriteLands_picksUpExternalChangesAgain() throws {
+        let store = JSONStore(url: tempURL, default: Model(name: "d", count: 0), debounce: 60)
+        store.update { $0.count = 1 }
+        store.flushIfPending()
+        let edited = Model(name: "hand edit", count: 42)
+        try JSONEncoder().encode(edited).write(to: tempURL)
+
+        store.reload()
+
+        XCTAssertEqual(store.value, edited)
+        XCTAssertTrue(conflictCopies().isEmpty)
+    }
+
     func test_replace_overwritesValue() {
         let store = JSONStore(url: tempURL, default: Model(name: "v1", count: 0))
         store.replace(Model(name: "v2", count: 10))
