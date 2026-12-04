@@ -114,6 +114,10 @@ xcodebuild -project Mullion.xcodeproj -scheme Mullion \
   -destination 'platform=macOS' test
 ```
 
+The tests run hosted in `Mullion.app`, which starts without its app
+delegate when it detects a test run (`Mullion/Core/LaunchEnvironment.swift`),
+so a test run never touches your windows, hotkeys or configuration.
+
 User-editable configuration lives in `~/Library/Application Support/Mullion/`:
 `layouts.json`, `bindings.json`, `app-rules.json`, `arrangements.json`,
 `workspaces.json`, `settings.json` (plus `window-history.json`, which Mullion

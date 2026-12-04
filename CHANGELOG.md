@@ -63,6 +63,12 @@ All notable changes to Mullion are documented here. Format follows
   kept their build number at 1, and Sparkle compares build numbers, so
   every release looked older than its own appcast entry. Releases now
   use their version as the build number.
+- **Running the unit tests started a second, fully working Mullion.**
+  The tests run inside the app, so a test run added a menu bar item,
+  a second mouse tap and duplicate hotkeys next to an installed copy,
+  seeded default bindings into your real configuration, and could
+  auto-restore a workspace and move your windows. As a test host the
+  app now starts without any of that.
 
 ## [1.0.1] - 2026-09-10
 
