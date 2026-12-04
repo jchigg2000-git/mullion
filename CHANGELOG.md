@@ -82,6 +82,12 @@ All notable changes to Mullion are documented here. Format follows
   kept running (one Terminal window of several), the hotkey kept trying
   to raise that closed window and never reached the other windows in
   the zone. Closed windows are now skipped.
+- **Cycling hotkeys mixed up windows that had the same title.** A
+  binding with several zones keeps a separate position for each window,
+  but windows were told apart by app and title. So a second Finder or
+  terminal window with the same title carried on from the first
+  window's position, and a window whose title changed (a browser
+  switching tabs) started over. Each window now keeps its own position.
 
 ## [1.0.1] - 2026-09-10
 

@@ -28,11 +28,21 @@ final class ActionDispatcher {
     /// dead keys with no signal — most often after a rebuild revokes trust.
     var onAccessibilityRequired: (@MainActor () -> Void)?
 
+    /// Keyed on the window's AX element (hashed and compared with
+    /// CFHash/CFEqual), as DECISIONS.md's "independent cycle position per
+    /// window" records. It used to be `"pid:title"`, so two windows of one
+    /// app with the same title (Finder, terminals) shared one cycle, and a
+    /// window whose title changed (a browser switching tabs) started over.
     private struct CycleKey: Hashable {
-        let windowSignature: String
+        let window: AXUIElement
         let bindingID: UUID
     }
     private var snapCycleState: [CycleKey: Int] = [:]
+    /// Elements keep their app's AX connection alive, and closed windows
+    /// never announce themselves here, so the table is bounded: past this
+    /// many (window, binding) pairs it starts over, which only means the
+    /// next press of a cycle binding begins at its first zone.
+    static let snapCycleCapacity = 64
     private var focusCycleState: [UUID: Int] = [:]
 
     private let appRuleStore: AppRuleStore?
@@ -205,20 +215,27 @@ final class ActionDispatcher {
 
     // MARK: Cycle bookkeeping
 
-    private func advanceSnapCycle(for window: AXWindow, bindingID: UUID, count: Int) -> Int {
+    /// Index into `count` targets for this press of `bindingID` on `window`.
+    /// Internal for tests.
+    func advanceSnapCycle(for window: AXWindow, bindingID: UUID, count: Int) -> Int {
         guard count > 0 else { return -1 }
         if count == 1 { return 0 }
-        let signature = "\(window.pid):\(window.title ?? "")"
-        let key = CycleKey(windowSignature: signature, bindingID: bindingID)
+        let key = CycleKey(window: window.element, bindingID: bindingID)
         let next: Int
         if let current = snapCycleState[key] {
             next = (current + 1) % count
         } else {
             next = 0
+            if snapCycleState.count >= Self.snapCycleCapacity {
+                snapCycleState.removeAll()
+            }
         }
         snapCycleState[key] = next
         return next
     }
+
+    /// Test hook: how many (window, binding) cycle positions are held.
+    var snapCycleStateCount: Int { snapCycleState.count }
 
     private func advanceFocusCycle(bindingID: UUID, count: Int) -> Int {
         guard count > 0 else { return -1 }
