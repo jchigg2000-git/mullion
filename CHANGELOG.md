@@ -77,6 +77,11 @@ All notable changes to Mullion are documented here. Format follows
   hasn't been saved yet. If you hand-edit the same file in that half
   second, Mullion keeps its own edit and saves yours beside it as
   `<name>.json.conflict-<timestamp>`.
+- **A zone's focus hotkey stopped working after you closed a window.**
+  If the window most recently placed in a zone was closed while its app
+  kept running (one Terminal window of several), the hotkey kept trying
+  to raise that closed window and never reached the other windows in
+  the zone. Closed windows are now skipped.
 
 ## [1.0.1] - 2026-09-10
 

@@ -9,20 +9,28 @@ import os
 /// `kAXFocusedWindowChangedNotification` are intentionally deferred —
 /// "snap a window, later focus it back" is the dominant `.focus` flow
 /// and doesn't need them. Entries for terminated processes are cleared
-/// via `NSWorkspace.didTerminateApplicationNotification`.
+/// via `NSWorkspace.didTerminateApplicationNotification`; entries for
+/// windows closed while their app keeps running are dropped when a focus
+/// lookup reaches them (`isWindowAlive`).
 final class FocusIndex {
     private let log = Logger(subsystem: "com.mullion.Mullion", category: "focus-index")
     private var byZone: [UUID: [Entry]] = [:]
     private let perZoneCap: Int
     private var terminationObserver: NSObjectProtocol?
 
+    /// Whether a recorded window can still be raised. Injectable so tests
+    /// don't need real windows.
+    private let isWindowAlive: (AXUIElement, pid_t) -> Bool
+
     private struct Entry {
         let element: AXUIElement
         let pid: pid_t
     }
 
-    init(perZoneCap: Int = 32) {
+    init(perZoneCap: Int = 32,
+         isWindowAlive: @escaping (AXUIElement, pid_t) -> Bool = FocusIndex.windowIsAlive) {
         self.perZoneCap = perZoneCap
+        self.isWindowAlive = isWindowAlive
         self.terminationObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didTerminateApplicationNotification,
             object: nil,
@@ -49,12 +57,16 @@ final class FocusIndex {
         byZone[zoneID] = list
     }
 
-    /// Most-recent window in `zoneID` whose process is still running.
-    /// Walks the MRU, dropping entries for terminated pids as it goes.
+    /// Most-recent window in `zoneID` that still exists. Walks the MRU,
+    /// dropping entries for terminated processes and closed windows as it
+    /// goes. Checking only the process left a window closed in a running app
+    /// (one Terminal window of several) at the head of the list for good:
+    /// the focus hotkey tried to raise it, failed, and never reached the
+    /// live windows behind it.
     func mostRecentAliveWindow(in zoneID: UUID) -> AXWindow? {
         var list = byZone[zoneID] ?? []
         while let entry = list.first {
-            if NSRunningApplication(processIdentifier: entry.pid) != nil {
+            if isWindowAlive(entry.element, entry.pid) {
                 byZone[zoneID] = list
                 return AXWindow(element: entry.element, pid: entry.pid)
             }
@@ -62,6 +74,22 @@ final class FocusIndex {
         }
         byZone[zoneID] = list
         return nil
+    }
+
+    /// The production `isWindowAlive`: the process is running and the
+    /// window's AX element has not been destroyed.
+    static func windowIsAlive(_ element: AXUIElement, pid: pid_t) -> Bool {
+        guard NSRunningApplication(processIdentifier: pid) != nil else { return false }
+        var role: AnyObject?
+        let result = AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role)
+        return !elementIsGone(result)
+    }
+
+    /// Only `.invalidUIElement` means the window no longer exists. A busy
+    /// app (`.cannotComplete`), missing AX trust (`.apiDisabled`) and the
+    /// like say nothing about the window, so its entry is kept.
+    static func elementIsGone(_ result: AXError) -> Bool {
+        result == .invalidUIElement
     }
 
     /// Raises the window via `kAXRaiseAction` and activates its app.

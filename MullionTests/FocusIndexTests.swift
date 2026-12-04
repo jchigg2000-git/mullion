@@ -52,6 +52,34 @@ final class FocusIndexTests: XCTestCase {
         XCTAssertNil(index.mostRecentAliveWindow(in: zone))
     }
 
+    /// Regression: liveness was checked per process only. Closing the zone's
+    /// most recent window while its app kept running left that dead window
+    /// at the head of the MRU, so the focus hotkey raised nothing and never
+    /// reached the live window recorded before it.
+    func test_closedWindowInARunningApp_isSkippedForTheOneBehindIt() {
+        // Distinct pids give distinct (non-CFEqual) elements; the injected
+        // liveness check decides which "window" is closed.
+        let older = AXUIElementCreateApplication(900_001)
+        let closed = AXUIElementCreateApplication(900_002)
+        let index = FocusIndex(isWindowAlive: { element, _ in !CFEqual(element, closed) })
+        let zone = UUID()
+        index.record(window: AXWindow(element: older, pid: selfPid), zoneID: zone)
+        index.record(window: AXWindow(element: closed, pid: selfPid), zoneID: zone)
+
+        let found = index.mostRecentAliveWindow(in: zone)
+
+        XCTAssertTrue(found.map { CFEqual($0.element, older) } ?? false,
+                      "the live window behind the closed one should be raised")
+        XCTAssertEqual(index.count(in: zone), 1, "the closed window's entry is dropped")
+    }
+
+    func test_onlyAnInvalidElementCountsAsGone() {
+        XCTAssertTrue(FocusIndex.elementIsGone(.invalidUIElement))
+        XCTAssertFalse(FocusIndex.elementIsGone(.success))
+        XCTAssertFalse(FocusIndex.elementIsGone(.cannotComplete), "a busy app's window still exists")
+        XCTAssertFalse(FocusIndex.elementIsGone(.apiDisabled), "missing AX trust says nothing about the window")
+    }
+
     func test_perZoneCap_dropsOldestEntries() {
         let index = FocusIndex(perZoneCap: 3)
         let zone = UUID()
